@@ -17,11 +17,12 @@ arar; "kira tahliye" iki sözcükten birini içeren yüz binlerce kararı getiri
 HTTP kapısı (`istek`, `json_istek`): bütün modüllerin isteği buradan geçer.
 
   - Sunucu kendini açıkça tanıtır: User-Agent `turk-hukuku-ictihat-mcp/<sürüm>
-    (+https://turk-hukuku.com/mcp/)`. Tarayıcıyı ya da resmî web uygulamasını taklit eden
+    (+https://github.com/gklpcsgn/turk-hukuku-ictihat-mcp)`. Tarayıcıyı ya da resmî web uygulamasını taklit eden
     başlıklar (Origin, Referer, X-Requested-With, AdaletApplicationName) gönderilmez.
   - Site başına sıra: aynı siteye aynı anda tek istek gider; iki istek arasında en az
-    `ARALIK` (1 sn) beklenir. FastMCP araçları worker thread'lerde çalıştığı için kilit
-    `threading.Lock`'tur.
+    `ARALIK` (1 sn) beklenir. `PENCERE`de sınırı olan siteye (Bedesten) ayrıca 30 saniyede
+    en çok 9 istek gider; sınıra gelince sıradaki istek pencere açılana kadar bekler.
+    FastMCP araçları worker thread'lerde çalıştığı için kilit `threading.Lock`'tur.
   - Sert durma: HTTP 403 ve 429, yanıtta captcha işareti, beklenen içerik yerine
     yönlendirme ve JSON beklenirken HTML gelmesi `ErisimDurdu` hatası verir. İstek
     yinelenmez; captcha çözülmez, atlanmaz. Sunucu o siteye `DURMA_SURESI` boyunca (429'da
@@ -38,7 +39,7 @@ import logging
 import re
 import threading
 import time
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -50,9 +51,12 @@ from . import __version__
 # yazar. Bu satırlar istemci günlüklerinde kalmasın diye httpx yalnızca uyarı yazar.
 logging.getLogger("httpx").setLevel(logging.WARNING)
 
-USER_AGENT = f"turk-hukuku-ictihat-mcp/{__version__} (+https://turk-hukuku.com/mcp/)"
+USER_AGENT = f"turk-hukuku-ictihat-mcp/{__version__} (+https://github.com/gklpcsgn/turk-hukuku-ictihat-mcp)"
 ARALIK = 1.0          # aynı siteye iki istek arasında en az bu kadar saniye
 DURMA_SURESI = 120    # sert durmadan sonra o siteye istek gönderilmeyen süre (sn)
+# Site başına pencere sınırı: (en çok istek, saniye). Bedesten için bildirilen sınır kaynak
+# IP başına 30 saniyede 10 istektir; bir istek payla altında kalınır.
+PENCERE: dict[str, tuple[int, float]] = {"bedesten.adalet.gov.tr": (9, 30.0)}
 
 _ISLEC = {"AND", "OR", "NOT"}
 _KUCUK_ISLEC = {"and", "or"}
@@ -242,6 +246,7 @@ class _Kapi:
     def __init__(self) -> None:
         self.kilit = threading.Lock()
         self.son = float("-inf")       # son isteğin bittiği an (time.monotonic)
+        self.zamanlar: deque[float] = deque()   # pencere sınırı olan sitede son isteklerin anları
         self.durma_bitis = 0.0         # bu ana kadar siteye istek gönderilmez
         self.durma_mesaji = ""
 
@@ -288,6 +293,14 @@ def istek(yontem: str, url: str, *, kaynak: str, site: str | None = None,
     basliklar = {**(headers or {}), "User-Agent": USER_AGENT}
     with kapi.kilit:
         _bekleme_suruyor_mu(kapi)
+        sinir = PENCERE.get(host)
+        if sinir:
+            en_cok, sure = sinir
+            simdi = time.monotonic()
+            while kapi.zamanlar and simdi - kapi.zamanlar[0] >= sure:
+                kapi.zamanlar.popleft()
+            if len(kapi.zamanlar) >= en_cok:
+                time.sleep(max(0.0, kapi.zamanlar.popleft() + sure - simdi))
         bekle = kapi.son + ARALIK - time.monotonic()
         if bekle > 0:
             time.sleep(bekle)
@@ -303,6 +316,8 @@ def istek(yontem: str, url: str, *, kaynak: str, site: str | None = None,
                 f"bağlantınızı denetleyip biraz sonra yeniden deneyin.{_resmi_site(site)}") from hata
         finally:
             kapi.son = time.monotonic()
+            if sinir:
+                kapi.zamanlar.append(kapi.son)
         try:
             denetle(r, kaynak, site, beklenen)
         except ErisimDurdu as hata:

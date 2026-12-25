@@ -25,6 +25,7 @@ from __future__ import annotations
 import base64
 import html as _html
 import re
+from datetime import date
 
 import httpx
 
@@ -43,6 +44,50 @@ _HEADERS = {
 # bağlantı 10 sn, okuma/yazma 30 sn: asılı kalan istek sunucuyu uzun süre meşgul etmesin
 _TIMEOUT = httpx.Timeout(30.0, connect=10.0)
 _ONEK = "yargitay:"
+_TUR_YARGITAY = "YARGITAYKARARI"
+
+_KISALTMA = {"hgk": "Hukuk Genel Kurulu", "cgk": "Ceza Genel Kurulu", "bgk": "Büyük Genel Kurulu"}
+_DAIRE = re.compile(r"^(\d{1,2})\s*\.?\s*(hd|cd|hukuk dairesi|ceza dairesi)$", re.IGNORECASE)
+_SIRA = {"yeni": "desc", "eski": "asc"}
+
+
+def _daire_adi(daire: str) -> str:
+    """Daire süzgecini Bedesten'in beklediği tam ada çevirir.
+
+    "HGK" -> "Hukuk Genel Kurulu", "3. HD" -> "3. Hukuk Dairesi", "12 CD" -> "12. Ceza Dairesi".
+    Tanımadığı değeri (ör. bir bölge adliye mahkemesi dairesinin tam adı) aynen geçirir.
+    """
+    d = " ".join((daire or "").split())
+    if d.lower().startswith("yargıtay "):
+        d = d[len("yargıtay "):]
+    kisa = _KISALTMA.get(d.lower().replace(".", ""))
+    if kisa:
+        return kisa
+    m = _DAIRE.match(d)
+    if m:
+        tur = "Hukuk" if m.group(2).lower().startswith("h") else "Ceza"
+        return f"{int(m.group(1))}. {tur} Dairesi"
+    return d
+
+
+def _tarih(deger: str, gun_sonu: bool = False) -> str | None:
+    """"2021", "2021-03-15" ya da "15.03.2021" -> Bedesten'in beklediği ISO 8601 dizesi."""
+    s = (deger or "").strip()
+    if not s:
+        return None
+    if re.fullmatch(r"\d{4}", s):
+        y, a, g = int(s), (12 if gun_sonu else 1), (31 if gun_sonu else 1)
+    elif re.fullmatch(r"\d{4}-\d{1,2}-\d{1,2}", s):
+        y, a, g = (int(x) for x in s.split("-"))
+    elif re.fullmatch(r"\d{1,2}\.\d{1,2}\.\d{4}", s):
+        g, a, y = (int(x) for x in s.split("."))
+    else:
+        raise ValueError("Tarih YYYY, YYYY-AA-GG ya da GG.AA.YYYY biçiminde olmalı (ör. 2021-01-01).")
+    try:
+        date(y, a, g)
+    except ValueError:
+        raise ValueError(f"Geçersiz tarih: {s}") from None
+    return f"{y:04d}-{a:02d}-{g:02d}T" + ("23:59:59.999Z" if gun_sonu else "00:00:00.000Z")
 
 
 def _mahkeme(birim: str) -> str:
@@ -66,16 +111,39 @@ def _post(uc: str, veri: dict, sayfali: bool = False) -> dict:
     return cevap.get("data") or {}
 
 
-def ara(ifade: str, adet: int = 10, sayfa: int = 1) -> dict:
-    """Yargıtay kararı arar (Bedesten). Künye listesi + atıf + kaynak bağlantısı döndürür."""
+def ara(ifade: str, adet: int = 10, sayfa: int = 1, *, daire: str = "", baslangic: str = "",
+        bitis: str = "", sirala: str = "", turler: tuple[str, ...] = (_TUR_YARGITAY,)) -> dict:
+    """Bedesten'de karar arar. Künye listesi + atıf + kaynak bağlantısı döndürür.
+
+    daire: yalnız bu dairenin ya da kurulun kararları ("HGK", "3. HD", tam ad).
+    baslangic, bitis: karar tarihi aralığı (YYYY, YYYY-AA-GG ya da GG.AA.YYYY).
+    sirala: "yeni" (en yeni önce) ya da "eski"; boşsa servisin kendi sırası.
+    turler: Bedesten belge türleri; varsayılan yalnız Yargıtay kararları.
+    """
     adet = max(1, min(adet, 50))
     sayfa = max(1, sayfa)
-    veri = _post("searchDocuments", {"phrase": ve_sorgusu(ifade), "itemTypeList": ["YARGITAYKARARI"],
-                                     "pageSize": adet, "pageNumber": sayfa}, sayfali=True)
+    sorgu: dict = {"phrase": ve_sorgusu(ifade), "itemTypeList": list(turler),
+                   "pageSize": adet, "pageNumber": sayfa}
+    if (daire or "").strip():
+        sorgu["birimAdi"] = _daire_adi(daire)
+    bas, bit = _tarih(baslangic), _tarih(bitis, gun_sonu=True)
+    if bas:
+        sorgu["kararTarihiStart"] = bas
+    if bit:
+        sorgu["kararTarihiEnd"] = bit
+    sira = (sirala or "").strip().lower()
+    if sira:
+        if sira not in _SIRA:
+            raise ValueError("sirala yalnızca 'yeni' (en yeni önce) ya da 'eski' olabilir.")
+        sorgu["sortFields"] = ["KARAR_TARIHI"]
+        sorgu["sortDirection"] = _SIRA[sira]
+    veri = _post("searchDocuments", sorgu, sayfali=True)
     sonuclar = []
     for k in veri.get("emsalKararList") or []:
         kid = str(k.get("documentId", ""))
-        mahkeme = _mahkeme(k.get("birimAdi"))
+        tur = (k.get("itemType") or {}).get("name") or turler[0]
+        birim = (k.get("birimAdi") or "").strip()
+        mahkeme = _mahkeme(birim) if tur == _TUR_YARGITAY else birim
         esas, karar, tarih = (k.get("esasNo") or ""), (k.get("kararNo") or ""), (k.get("kararTarihiStr") or "")
         sonuclar.append({
             "id": kid,

@@ -14,7 +14,7 @@ import anyio
 import httpx
 import pytest
 
-from turk_hukuku_ictihat import __version__, adli, anayasa, danistay, ortak, server, uyap, yargitay
+from turk_hukuku_ictihat import __version__, adli, anayasa, bolge, danistay, ortak, server, uyap, yargitay
 
 TAKLIT_BASLIKLARI = {"referer", "origin", "x-requested-with", "adaletapplicationname"}
 
@@ -70,7 +70,8 @@ def sahte(monkeypatch):
 # --- Kimlik ----------------------------------------------------------------------
 
 def test_user_agent_durust_ve_surumlu():
-    assert ortak.USER_AGENT == f"turk-hukuku-ictihat-mcp/{__version__} (+https://turk-hukuku.com/mcp/)"
+    assert ortak.USER_AGENT == (f"turk-hukuku-ictihat-mcp/{__version__} "
+                                "(+https://github.com/gklpcsgn/turk-hukuku-ictihat-mcp)")
     assert "Mozilla" not in ortak.USER_AGENT
 
 
@@ -428,19 +429,24 @@ def test_durmadan_sonra_siteye_istek_gitmez_diger_siteler_calisir(monkeypatch):
     ]
 
 
-def test_adli_bir_kaynak_durunca_digeriyle_devam_eder(monkeypatch):
+def test_adli_bir_kaynak_aksayinca_digeriyle_devam_eder(monkeypatch):
+    # İki kaynak da Bedesten'dedir; Yargıtay araması geçici hata (5xx) verirse
+    # Bölge Adliye / ilk derece sonuçları uyarıyla döner.
     def yanit(yontem, url, kw):
-        if "bedesten" in url:
-            return 429, {"content-type": "application/json", "retry-after": "60"}, b"{}"
-        return 200, {"content-type": "application/json"}, json.dumps({"data": {"data": [
-            {"id": "9", "daire": "X BAM 1. HD", "esasNo": "2020/1", "kararNo": "2021/2",
-             "kararTarihi": "01.01.2021", "durum": "KESİNLEŞTİ"}], "recordsTotal": 1}}).encode()
+        if kw["json"]["data"]["itemTypeList"] == ["YARGITAYKARARI"]:
+            return 502, {"content-type": "text/html"}, b"<html><body>Bad Gateway</body></html>"
+        return 200, {"content-type": "application/json"}, json.dumps({"data": {"emsalKararList": [
+            {"documentId": "9", "itemType": {"name": "ISTINAFHUKUK"},
+             "birimAdi": "X Bölge Adliye Mahkemesi 1. Hukuk Dairesi", "esasNo": "2020/1",
+             "kararNo": "2021/2", "kararTarihiStr": "01.01.2021",
+             "kesinlesmeDurumu": "KESİNLEŞTİ"}], "total": 1}}).encode()
     s = Sahte(yanit)
     monkeypatch.setattr(ortak, "_gonder", s)
     sonuc = adli.ara("kira", adet=2)
     assert [x["id"] for x in sonuc["sonuclar"]] == ["9"]
-    assert "erişim sınırı aşıldı; 60 sn sonra" in sonuc["uyari"]
+    assert "Yargıtay (Bedesten) aranamadı" in sonuc["uyari"]
     assert sonuc["sonuclar"][0]["kaynak"] == "https://mevzuat.adalet.gov.tr/ictihat/9"
+    assert sonuc["sonuclar"][0]["mahkeme"] == "X Bölge Adliye Mahkemesi 1. Hukuk Dairesi"
 
 
 # --- Karar önbelleği --------------------------------------------------------------
@@ -488,10 +494,10 @@ def test_karar_getir_ikinci_kez_siteye_gitmez(monkeypatch):
 
 def test_karar_getir_yargitay_oneki_anahtarin_parcasi(monkeypatch):
     y = _sayac(monkeypatch, yargitay)
-    e = _sayac(monkeypatch, uyap)
+    e = _sayac(monkeypatch, bolge)
     anyio.run(server.karar_getir, "yargitay:5", "adli")
     anyio.run(server.karar_getir, "yargitay:5", "emsal")    # önek her durumda Yargıtay'a gider
-    anyio.run(server.karar_getir, "5", "emsal")             # öneksiz id: UYAP Emsal, ayrı kayıt
+    anyio.run(server.karar_getir, "5", "emsal")             # öneksiz id: BAM/ilk derece, ayrı kayıt
     anyio.run(server.karar_getir, "5", "emsal")
     assert y == ["yargitay:5"]
     assert e == ["5"]

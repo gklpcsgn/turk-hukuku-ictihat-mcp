@@ -1,6 +1,6 @@
 [project]
 name = "turk-hukuku-ictihat-mcp"
-version = "0.5.1"
+version = "0.5.1+gklpcsgn.1"
 description = "Türk yargı kararlarını (Yargıtay, Bölge Adliye, Danıştay, AYM) resmî kaynaklardan yapay zekâ araçlarına açan MCP sunucusu."
 readme = "README.md"
 requires-python = ">=3.10"

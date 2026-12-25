@@ -1,5 +1,16 @@
 # turk-hukuku-ictihat-mcp
 
+> **Bu depo bir çataldır (fork).** Asıl proje: [aydincan/turk-hukuku-ictihat-mcp](https://github.com/aydincan/turk-hukuku-ictihat-mcp).
+> Asıl sürüm 0.5.1'den farkları:
+>
+> - `emsal` (Bölge Adliye ve ilk derece) araması Bedesten servisine taşındı; emsal.uyap.gov.tr'nin
+>   eski arama ucu kaldırıldığı için HTTP 405 veriyordu.
+> - `ictihat_ara` dört yeni isteğe bağlı süzgeç aldı: `daire` ("HGK", "3. HD"), `baslangic`,
+>   `bitis` (karar tarihi aralığı) ve `sirala` ("yeni" / "eski"). Yalnız `yargitay`, `emsal`
+>   ve `adli` aramalarında çalışır.
+> - Bedesten'e 30 saniyede en çok 9 istek gider; sınıra gelince sıradaki istek bekler.
+> - Sunucu kendini bu çatalın adresiyle tanıtır.
+
 Türk **yargı kararlarını** resmî kaynaktan yapay zekâ araçlarına açan bir **MCP sunucusu**:
 **Yargıtay** ([Adalet Bakanlığı Mevzuat ve İçtihat](https://mevzuat.adalet.gov.tr)),
 **Bölge Adliye ve ilk derece** ([UYAP Emsal](https://emsal.uyap.gov.tr)),
