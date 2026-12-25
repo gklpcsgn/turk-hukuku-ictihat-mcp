@@ -8,7 +8,7 @@
 > - `ictihat_ara` dört yeni isteğe bağlı süzgeç aldı: `daire` ("HGK", "3. HD"), `baslangic`,
 >   `bitis` (karar tarihi aralığı) ve `sirala` ("yeni" / "eski"). Yalnız `yargitay`, `emsal`
 >   ve `adli` aramalarında çalışır.
-> - Bedesten'e 30 saniyede en çok 9 istek gider; sınıra gelince sıradaki istek bekler.
+> - Bedesten'e 30 saniyede en çok 6 istek gider; sınıra gelince sıradaki istek bekler.
 > - Sunucu kendini bu çatalın adresiyle tanıtır.
 
 Türk **yargı kararlarını** resmî kaynaktan yapay zekâ araçlarına açan bir **MCP sunucusu**:

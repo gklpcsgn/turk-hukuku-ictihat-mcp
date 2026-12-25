@@ -21,7 +21,7 @@ HTTP kapısı (`istek`, `json_istek`): bütün modüllerin isteği buradan geçe
     başlıklar (Origin, Referer, X-Requested-With, AdaletApplicationName) gönderilmez.
   - Site başına sıra: aynı siteye aynı anda tek istek gider; iki istek arasında en az
     `ARALIK` (1 sn) beklenir. `PENCERE`de sınırı olan siteye (Bedesten) ayrıca 30 saniyede
-    en çok 9 istek gider; sınıra gelince sıradaki istek pencere açılana kadar bekler.
+    en çok 6 istek gider; sınıra gelince sıradaki istek pencere açılana kadar bekler.
     FastMCP araçları worker thread'lerde çalıştığı için kilit `threading.Lock`'tur.
   - Sert durma: HTTP 403 ve 429, yanıtta captcha işareti, beklenen içerik yerine
     yönlendirme ve JSON beklenirken HTML gelmesi `ErisimDurdu` hatası verir. İstek
@@ -55,8 +55,9 @@ USER_AGENT = f"turk-hukuku-ictihat-mcp/{__version__} (+https://github.com/gklpcs
 ARALIK = 1.0          # aynı siteye iki istek arasında en az bu kadar saniye
 DURMA_SURESI = 120    # sert durmadan sonra o siteye istek gönderilmeyen süre (sn)
 # Site başına pencere sınırı: (en çok istek, saniye). Bedesten için bildirilen sınır kaynak
-# IP başına 30 saniyede 10 istektir; bir istek payla altında kalınır.
-PENCERE: dict[str, tuple[int, float]] = {"bedesten.adalet.gov.tr": (9, 30.0)}
+# IP başına 30 saniyede 10 istektir. 9 istekle uygulamada 429 alındığı için sınır 6'ya
+# indirildi (ortalama 5 saniyede bir istek).
+PENCERE: dict[str, tuple[int, float]] = {"bedesten.adalet.gov.tr": (6, 30.0)}
 
 _ISLEC = {"AND", "OR", "NOT"}
 _KUCUK_ISLEC = {"and", "or"}

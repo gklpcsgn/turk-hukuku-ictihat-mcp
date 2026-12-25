@@ -11,7 +11,7 @@ Amaç: model bir karara atıf yaparken künyeyi (mahkeme, daire, esas/karar no, 
 **hafızadan değil resmî kaynaktan** alsın; sahte karar numarası üretmesin.
 
 Erişim kuralları (ortak.py): sunucu kendini User-Agent ile tanıtır, aynı siteye saniyede
-en çok bir istek (Bedesten'e ayrıca 30 saniyede en çok 9 istek) gönderir, captcha ve erişim sınırında durur (yeniden denemez); getirilen
+en çok bir istek (Bedesten'e ayrıca 30 saniyede en çok 6 istek) gönderir, captcha ve erişim sınırında durur (yeniden denemez); getirilen
 kararlar süreç içinde id ile önbellekte tutulur.
 
 Çalıştırma:  python -m turk_hukuku_ictihat

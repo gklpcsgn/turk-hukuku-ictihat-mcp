@@ -125,4 +125,4 @@ def test_pencere_siniri_asilinca_bekler(monkeypatch, kayit):
 
 
 def test_bedesten_pencere_siniri_tanimli():
-    assert ortak.PENCERE["bedesten.adalet.gov.tr"] == (9, 30.0)
+    assert ortak.PENCERE["bedesten.adalet.gov.tr"] == (6, 30.0)
