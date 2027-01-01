@@ -1,15 +1,17 @@
-﻿# Türk hukuku araçları (Antigravity, Windows): kurulum ve onarım.
+﻿# Türk hukuku araçları (Gemini Antigravity ve ChatGPT masaüstü, Windows): kurulum ve onarım.
 # Tekrar tekrar çalıştırılabilir; her seferinde araçları günceller ve ayarları yeniden yazar.
-# Çalıştırma: powershell -ExecutionPolicy Bypass -File hukuk-kur.ps1
+# Çalıştırma: powershell -ExecutionPolicy Bypass -File hukuk-kur.ps1 [gemini|chatgpt|hepsi]
+# Seçim hatırlanır: seçenek verilmezse daha önce kurulan uygulamalar onarılır, ilk kurulumda Gemini kurulur.
+param([string]$Uygulama = '')
 $ErrorActionPreference = 'Continue'
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
 $env:PYTHONIOENCODING = 'utf-8'
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
 
 $EvDizin = $HOME
-$CFG = Join-Path $EvDizin '.gemini\config'
-$KURAL = Join-Path $EvDizin '.gemini\GEMINI.md'
 $EV = Join-Path $EvDizin '.hukuk-araclari'
+$SECIM = Join-Path $EV 'uygulamalar'
+$BECERILER = Join-Path $EV 'beceriler'
 $BASLA = '<!-- hukuk-kurallari:basla -->'
 $BITIR = '<!-- hukuk-kurallari:bitir -->'
 $env:Path = (Join-Path $EvDizin '.local\bin') + ';' + $env:Path
@@ -29,6 +31,23 @@ function Yaz($yol, $metin) {
   $metin = $metin -replace "`r`n", "`n"
   [IO.File]::WriteAllText($yol, $metin, (New-Object Text.UTF8Encoding $false))
 }
+
+# Hangi uygulamalara kurulacak: verilen seçenek, daha önce kurulanlara eklenir.
+if (@('', 'gemini', 'chatgpt', 'hepsi') -notcontains $Uygulama) { Hata "Bilinmeyen seçenek: $Uygulama (gemini, chatgpt ya da hepsi yaz)." }
+$GEMINI = @('gemini', 'hepsi') -contains $Uygulama
+$CHATGPT = @('chatgpt', 'hepsi') -contains $Uygulama
+if (Test-Path $SECIM) {
+  $onceki = @(Get-Content $SECIM)
+  if ($onceki -contains 'gemini') { $GEMINI = $true }
+  if ($onceki -contains 'chatgpt') { $CHATGPT = $true }
+} elseif (Test-Path (Join-Path $EV 'docx_yaz.py')) {
+  $GEMINI = $true   # seçim dosyasından önceki kurulumların hepsi Gemini'ydi
+}
+if (-not ($GEMINI -or $CHATGPT)) { $GEMINI = $true }
+$kurulan = @()
+if ($GEMINI) { $kurulan += 'gemini' }
+if ($CHATGPT) { $kurulan += 'chatgpt' }
+Yaz $SECIM (($kurulan -join "`n") + "`n")
 
 Write-Host '1/5  uv kontrol ediliyor...'
 if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
@@ -52,21 +71,7 @@ $ARAC2 = Join-Path $BIN 'turk-hukuku-mevzuat.exe'
 if (-not (Test-Path $ARAC1)) { Hata "İçtihat aracı beklenen yerde değil: $BIN" }
 if (-not (Test-Path $ARAC2)) { Hata "Mevzuat aracı beklenen yerde değil: $BIN" }
 
-Write-Host '3/5  Antigravity bağlantı ayarı yazılıyor...'
-$AYAR = Join-Path $CFG 'mcp_config.json'
-if (Test-Path $AYAR) { Copy-Item $AYAR "$AYAR.yedek" -Force }
-$j1 = $ARAC1.Replace('\', '\\').Replace('"', '\"')
-$j2 = $ARAC2.Replace('\', '\\').Replace('"', '\"')
-Yaz $AYAR @"
-{
-  "mcpServers": {
-    "turk-hukuku-ictihat": { "command": "$j1", "args": [] },
-    "turk-hukuku-mevzuat": { "command": "$j2", "args": [] }
-  }
-}
-"@
-
-Write-Host '4/5  Kurallar, beceriler ve Word yazıcı yazılıyor...'
+Write-Host '3/5  Kurallar, beceriler ve Word yazıcı yazılıyor...'
 Yaz (Join-Path $EV 'docx_yaz.py') @'
 """Sade işaretli metni yalın bir Word (.docx) dosyasına yazar. Ek kitaplık gerektirmez.
 
@@ -172,11 +177,6 @@ if ($PY) {
   Write-Host '     UYARI: Python bulunamadı; Word çıktısı çalışmayacak.'
 }
 
-$eski = ''
-if (Test-Path $KURAL) { $eski = [IO.File]::ReadAllText($KURAL, [Text.Encoding]::UTF8) }
-$desen = '(?s)' + [regex]::Escape($BASLA) + '.*?' + [regex]::Escape($BITIR) + '\r?\n?'
-$eski = [regex]::Replace($eski, $desen, '')
-if ($eski -and -not $eski.EndsWith("`n")) { $eski += "`n" }
 $kurallar = @'
 # Türk hukuku araştırma kuralları
 
@@ -203,9 +203,8 @@ $kurallar = @'
 - Bekledikten sonra araç yine durursa bir daha deneme. Eksik kalan kısmı yazma ve yanıtın en başında hangi aramaların yapılamadığını açıkça söyle; kullanıcıya birkaç dakika sonra "aramayı tamamla" yazmasını öner.
 - Hukuki sorularda web araması yapma. Kanun metni yalnızca `madde_getir`, yargı kararı yalnızca `ictihat_ara` ve `karar_getir` ile alınır; avukat siteleri, haber siteleri ve bloglardaki bilgiyi yanıta koyma. Araç çalışmadığında da bu geçerlidir: eksik kalan bölümü web'den ya da hafızadan tamamlama. Web aramasını yalnızca kullanıcı açıkça isterse yap ve o kısmı "web kaynağı, teyit edilmedi" diye işaretle.
 '@
-Yaz $KURAL ($eski + $BASLA + "`n" + $kurallar + "`n" + $BITIR + "`n")
 
-Yaz (Join-Path $CFG 'skills\emsal-arastirma\SKILL.md') @'
+Yaz (Join-Path $BECERILER 'emsal-arastirma\SKILL.md') @'
 ---
 name: emsal-arastirma
 description: Türk hukukunda bir hukuki sorun için emsal yargı kararı araştırır; künyeli, resmî bağlantılı araştırma notu hazırlar. Kullanıcı şu ifadeleri kullandığında devreye girer - emsal karar, emsal araştır, içtihat araştırması, bu konuda karar bul, Yargıtay ne diyor, Danıştay, BAM, istinaf, AYM kararı. Yalnızca kanun maddesi metni sorulduğunda kullanma. Kullanıcı kapsamlı araştırma ya da tüm kararları isterse kapsamli-arastirma becerisini kullan.
@@ -280,7 +279,7 @@ Değerlendirmede andığın her karar tabloda da yer almalı.
 
 '@
 
-Yaz (Join-Path $CFG 'skills\kapsamli-arastirma\SKILL.md') @'
+Yaz (Join-Path $BECERILER 'kapsamli-arastirma\SKILL.md') @'
 ---
 name: kapsamli-arastirma
 description: Türk hukukunda bir konu için kapsamlı emsal karar araştırması yapar; konudaki yayımlanmış kararların tamamını ya da büyük bölümünü okur ve alt başlıklara göre içtihat raporu hazırlar. Yalnızca kullanıcı açıkça kapsamlı araştırma, detaylı araştırma, derin araştırma, tam tarama ya da tüm kararları istediğinde kullan. Uzun sürer; günlük sorular için emsal-arastirma becerisini kullan.
@@ -357,7 +356,7 @@ Dosya yazabiliyorsan raporu çalışma dosyasının yanına da kaydet.
 
 '@
 
-Yaz (Join-Path $CFG 'skills\atif-kontrol\SKILL.md') @'
+Yaz (Join-Path $BECERILER 'atif-kontrol\SKILL.md') @'
 ---
 name: atif-kontrol
 description: Bir dilekçe, taslak ya da başka bir metindeki yargı kararı ve kanun maddesi atıflarını resmî kaynaklardan doğrular. Kullanıcı atıf kontrolü istediğinde, kararları doğrula, bu kararlar gerçek mi, dilekçeyi kontrol et, karşı tarafın dilekçesindeki kararlara bak dediğinde ya da karar künyeleri içeren bir metin verip doğrulanmasını istediğinde kullan.
@@ -404,7 +403,7 @@ Raporun sonunda şunu belirt: yalnızca yayımlanmış kararlar taranabilir; "bu
 
 '@
 
-Yaz (Join-Path $CFG 'skills\dilekce-taslagi\SKILL.md') @'
+Yaz (Join-Path $BECERILER 'dilekce-taslagi\SKILL.md') @'
 ---
 name: dilekce-taslagi
 description: Türk hukuk yargılaması için dilekçe ve ihtarname taslağı yazar, hazır bir taslağın dilini düzeltir ve taslağı Word dosyası olarak kaydeder (dava, cevap, cevaba cevap, ikinci cevap, beyan ve istinaf dilekçesi, ihtarname). Kullanıcı dilekçe yaz, taslak hazırla, ihtarname yaz, dilekçeyi düzelt, hukuk diline çevir ya da Word olarak ver dediğinde kullan.
@@ -485,7 +484,7 @@ Son satır: bu metin taslaktır; nihai değerlendirme ve sorumluluk avukata aitt
 
 '@
 
-Yaz (Join-Path $CFG 'skills\usul-adimlari\SKILL.md') @'
+Yaz (Join-Path $BECERILER 'usul-adimlari\SKILL.md') @'
 ---
 name: usul-adimlari
 description: Bir usul işleminin adımlarını ve süre kurallarını güncel kanun maddelerinden çıkarıp kontrol listesi hazırlar. Kullanıcı bir işlemin nasıl yapılacağını, hangi adımları ve süreleri olduğunu sorduğunda kullan (istinafa nasıl cevap verilir, ıslah nasıl yapılır, itirazın kaldırılması nasıl istenir, tahliye takibi nasıl başlatılır gibi).
@@ -515,7 +514,7 @@ Tablonun altında: her dayanak maddenin ilgili cümlesini aynen aktar ve resmî 
 
 '@
 
-Yaz (Join-Path $CFG 'skills\karar-ozeti\SKILL.md') @'
+Yaz (Join-Path $BECERILER 'karar-ozeti\SKILL.md') @'
 ---
 name: karar-ozeti
 description: Tek bir yargı kararını sabit şablonla yarım sayfalık bir nota çevirir. Kullanıcı künyesini, bağlantısını ya da metnini verdiği bir kararın özetini, notunu ya da ne dediğini istediğinde kullan.
@@ -545,7 +544,7 @@ Kararda yazmayan hiçbir şeyi nota yazma. Karar yürürlükten kalkmış bir ka
 
 '@
 
-Yaz (Join-Path $CFG 'skills\dosya-ozeti\SKILL.md') @'
+Yaz (Join-Path $BECERILER 'dosya-ozeti\SKILL.md') @'
 ---
 name: dosya-ozeti
 description: Bir dava dosyasındaki belgeleri okuyup kronoloji, iddia ve savunma tablosu, delil listesi ve duruşma hazırlık notu çıkarır. Kullanıcı dosya özeti, kronoloji, dosyayı incele ya da duruşma notu hazırla dediğinde, veya bir klasördeki dava belgelerinin özetlenmesini istediğinde kullan.
@@ -580,7 +579,7 @@ Kullanıcı duruşma notu isterse bir sayfalık ek not yaz: dosyanın son durumu
 
 '@
 
-Yaz (Join-Path $CFG 'skills\ceza-savunma\SKILL.md') @'
+Yaz (Join-Path $BECERILER 'ceza-savunma\SKILL.md') @'
 ---
 name: ceza-savunma
 description: Bir ceza dosyasında sanık müdafii ya da katılan vekili için savunma değerlendirmesi hazırlar. Kullanıcı ceza dosyası için savunma değerlendirmesi, savunma stratejisi, duruşma hazırlığı, çapraz sorgu soruları ya da iddianameye karşı ne yapılabileceğini istediğinde kullan.
@@ -649,6 +648,137 @@ En başa beş altı satırlık özet koy: her suçlama için hedef ve dosyanın 
 - Bu bir çalışma notudur; savunma stratejisine ilişkin nihai değerlendirme ve sorumluluk avukata aittir.
 
 '@
+
+Yaz (Join-Path $EV 'chatgpt_ayar.py') @'
+"""ChatGPT masaüstü uygulamasının ayar dosyasına (config.toml) iki hukuk aracını ekler.
+
+Kullanım: python chatgpt_ayar.py config.toml ictihat_komutu mevzuat_komutu
+
+Dosyadaki öbür ayarlara dokunmaz. Sonuç geçerli TOML değilse dosyayı değiştirmeden durur.
+"""
+import json
+import os
+import re
+import shutil
+import sys
+
+try:
+    import tomllib
+except ImportError:  # Python 3.10
+    tomllib = None
+
+yol = sys.argv[1]
+araclar = {"turk-hukuku-ictihat": sys.argv[2], "turk-hukuku-mevzuat": sys.argv[3]}
+metin = ""
+if os.path.exists(yol):
+    with open(yol, encoding="utf-8-sig") as f:
+        metin = f.read()
+
+
+def coz(m):
+    try:
+        return tomllib.loads(m)
+    except tomllib.TOMLDecodeError as h:
+        sys.exit(f"Ayar dosyası okunamadı, değiştirilmedi: {yol} ({h})")
+
+
+onceki = coz(metin) if tomllib else None
+# Yalnızca kendi tablolarımız çıkarılır; kullanıcının bir araca verdiği izinler (alt tablolar) kalır.
+AD = "|".join(araclar)
+bizim = re.compile(r"^\s*\[\s*mcp_servers\s*\.\s*[\"']?(?:" + AD + r")[\"']?\s*\]\s*(?:#.*)?$")
+satirlar, atla = [], False
+for satir in metin.splitlines():
+    if bizim.match(satir):
+        atla = True
+        continue
+    if atla and re.match(r"^\s*\[", satir):
+        atla = False
+    if not atla:
+        satirlar.append(satir)
+yeni = "\n".join(satirlar).rstrip("\n")
+for ad, komut in araclar.items():
+    # json.dumps çıktısı geçerli bir TOML dizgesidir (ters bölü ve tırnak kaçışları aynıdır).
+    yeni += (f"\n\n[mcp_servers.{ad}]\ncommand = {json.dumps(komut, ensure_ascii=False)}\nargs = []\n"
+             "startup_timeout_sec = 60\ntool_timeout_sec = 180\n"
+             # Araçlar yalnızca resmî sitelerden okur; her karar için ayrı onay sorulmaz.
+             'default_tools_approval_mode = "approve"')
+yeni = yeni.lstrip("\n") + "\n"
+if tomllib:
+    sonra = coz(yeni)
+    for d in (onceki, sonra):
+        for ad in araclar:
+            d.get("mcp_servers", {}).pop(ad, None)
+        if not d.get("mcp_servers", True):
+            d.pop("mcp_servers")
+    if onceki != sonra:
+        sys.exit(f"Öbür ayarlar korunamadı, dosya değiştirilmedi: {yol}")
+os.makedirs(os.path.dirname(yol), exist_ok=True)
+if os.path.exists(yol):
+    shutil.copyfile(yol, yol + ".yedek")
+with open(yol + ".yeni", "w", encoding="utf-8", newline="\n") as f:
+    f.write(yeni)
+os.replace(yol + ".yeni", yol)
+print("TAMAM")
+
+'@
+
+# ChatGPT becerilerin yalnızca adını görür, açıklamasını görmez; hangisinin ne zaman kullanılacağı kurallara yazılır.
+$kurallarChatgpt = @'
+
+## Beceri seçimi
+İstek aşağıdakilerden birine uyuyorsa yanıtlamadan önce o becerinin SKILL.md dosyasını oku ve adımlarını izle:
+- Bir konuda emsal karar, içtihat ya da "Yargıtay ne diyor" sorusu: emsal-arastirma
+- Açıkça kapsamlı, detaylı ya da tam tarama istenen araştırma: kapsamli-arastirma
+- Bir metindeki karar ve madde atıflarının doğrulanması: atif-kontrol
+- Dilekçe ya da ihtarname yazma, taslak düzeltme, Word'e kaydetme: dilekce-taslagi
+- Bir usul işleminin adımları ve süreleri: usul-adimlari
+- Tek bir kararın özeti: karar-ozeti
+- Dava dosyasının özeti, kronolojisi ya da duruşma notu: dosya-ozeti
+- Ceza dosyasında savunma değerlendirmesi: ceza-savunma
+'@
+
+Write-Host '4/5  Uygulama ayarları yazılıyor...'
+# Kuralları uygulamanın genel talimat dosyasına yazar; kullanıcının kendi yazdıklarına dokunmaz.
+function KuralYaz($yol, $metin) {
+  $eski = ''
+  if (Test-Path $yol) { $eski = [IO.File]::ReadAllText($yol, [Text.Encoding]::UTF8) }
+  $desen = '(?s)' + [regex]::Escape($BASLA) + '.*?' + [regex]::Escape($BITIR) + '\r?\n?'
+  $eski = [regex]::Replace($eski, $desen, '')
+  if ($eski -and -not $eski.EndsWith("`n")) { $eski += "`n" }
+  Yaz $yol ($eski + $BASLA + "`n" + $metin + "`n" + $BITIR + "`n")
+}
+function BeceriYaz($hedef) {
+  New-Item -ItemType Directory -Force -Path $hedef | Out-Null
+  Copy-Item (Join-Path $BECERILER '*') $hedef -Recurse -Force
+}
+if ($GEMINI) {
+  $CFG = Join-Path $EvDizin '.gemini\config'
+  $AYAR = Join-Path $CFG 'mcp_config.json'
+  if (Test-Path $AYAR) { Copy-Item $AYAR "$AYAR.yedek" -Force }
+  $j1 = $ARAC1.Replace('\', '\\').Replace('"', '\"')
+  $j2 = $ARAC2.Replace('\', '\\').Replace('"', '\"')
+  Yaz $AYAR @"
+{
+  "mcpServers": {
+    "turk-hukuku-ictihat": { "command": "$j1", "args": [] },
+    "turk-hukuku-mevzuat": { "command": "$j2", "args": [] }
+  }
+}
+"@
+  KuralYaz (Join-Path $EvDizin '.gemini\GEMINI.md') $kurallar
+  BeceriYaz (Join-Path $CFG 'skills')
+  Write-Host '     Gemini (Antigravity): yazıldı'
+}
+if ($CHATGPT) {
+  $py = $null
+  if ($AracDizin) { $py = Join-Path $AracDizin.Trim() 'turk-hukuku-ictihat-mcp\Scripts\python.exe' }
+  if (-not $py -or -not (Test-Path $py)) { Hata 'Python bulunamadı; ChatGPT ayarı yazılamadı.' }
+  & $py (Join-Path $EV 'chatgpt_ayar.py') (Join-Path $EvDizin '.codex\config.toml') $ARAC1 $ARAC2 | Out-Null
+  if ($LASTEXITCODE -ne 0) { Hata 'ChatGPT ayarı yazılamadı.' }
+  KuralYaz (Join-Path $EvDizin '.codex\AGENTS.md') ($kurallar + "`n" + $kurallarChatgpt)
+  BeceriYaz (Join-Path $EvDizin '.agents\skills')
+  Write-Host '     ChatGPT masaüstü: yazıldı'
+}
 
 Yaz (Join-Path $EV 'canli_ictihat.py') @'
 try:
@@ -741,6 +871,8 @@ if ($masa -and (Test-Path $masa) -and (Test-Path $kopya)) {
 }
 
 Write-Host ''
-Write-Host "TAMAM. Antigravity'yi tamamen kapatıp yeniden aç."
+Write-Host 'TAMAM.'
+if ($GEMINI) { Write-Host "Antigravity'yi tamamen kapatıp yeniden aç." }
+if ($CHATGPT) { Write-Host "ChatGPT'yi tamamen kapatıp yeniden aç; soruları Codex bölümünde sor." }
 Write-Host "Bir şey bozulursa masaüstündeki 'Hukuk Araclarini Onar' dosyasına çift tıkla."
 Read-Host 'Kapatmak için Enter' | Out-Null

@@ -28,6 +28,11 @@ o bağlantıdan teyit edin.
 
 Ayrıntı: [`SORUMLULUK-REDDI.md`](./SORUMLULUK-REDDI.md) · [`PRIVACY.md`](./PRIVACY.md) (veri toplama yok, telemetri yok; dış bağlantılar yalnızca resmî karar siteleri).
 
+**Bu çatalın kurulum dosyaları** ([`kurulum/`](./kurulum)) iki aracı, araştırma kurallarını ve
+becerileri Gemini (Antigravity) ya da ChatGPT masaüstü uygulamasına kurar:
+`bash hukuk-kur.sh chatgpt` (Mac) · `powershell -ExecutionPolicy Bypass -File hukuk-kur.ps1 chatgpt` (Windows).
+Seçenekler: `gemini`, `chatgpt`, `hepsi`. ChatGPT kurulumu henüz gerçek uygulamada denenmedi.
+
 **Belgeler ve kurulum rehberi:** [turk-hukuku.com/mcp](https://turk-hukuku.com/mcp/) · Terminal kullanmıyorsanız [masaüstü uygulaması](https://turk-hukuku.com/uygulama/) bu sunucuyu kendisi kurup çalıştırır (Mac ve Windows).
 
 ---

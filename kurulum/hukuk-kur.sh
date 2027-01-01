@@ -1,20 +1,22 @@
 #!/bin/bash
-# Türk hukuku araçları (Antigravity): kurulum ve onarım.
+# Türk hukuku araçları (Gemini Antigravity ve ChatGPT masaüstü): kurulum ve onarım.
 # Tekrar tekrar çalıştırılabilir; her seferinde araçları günceller ve ayarları yeniden yazar.
+# Çalıştırma: bash hukuk-kur.sh [gemini|chatgpt|hepsi]
+# Seçim hatırlanır: seçenek verilmezse daha önce kurulan uygulamalar onarılır, ilk kurulumda Gemini kurulur.
 set -u
 
 BIN="$HOME/.local/bin"
-CFG="$HOME/.gemini/config"
-KURAL="$HOME/.gemini/GEMINI.md"
-BECERI="$CFG/skills/emsal-arastirma"
-BECERI2="$CFG/skills/kapsamli-arastirma"
-BECERI3="$CFG/skills/atif-kontrol"
-BECERI4="$CFG/skills/dilekce-taslagi"
-BECERI5="$CFG/skills/usul-adimlari"
-BECERI6="$CFG/skills/karar-ozeti"
-BECERI7="$CFG/skills/dosya-ozeti"
-BECERI8="$CFG/skills/ceza-savunma"
 EV="$HOME/.hukuk-araclari"
+SECIM="$EV/uygulamalar"
+KURALMETNI="$EV/kurallar.md"
+BECERI="$EV/beceriler/emsal-arastirma"
+BECERI2="$EV/beceriler/kapsamli-arastirma"
+BECERI3="$EV/beceriler/atif-kontrol"
+BECERI4="$EV/beceriler/dilekce-taslagi"
+BECERI5="$EV/beceriler/usul-adimlari"
+BECERI6="$EV/beceriler/karar-ozeti"
+BECERI7="$EV/beceriler/dosya-ozeti"
+BECERI8="$EV/beceriler/ceza-savunma"
 BASLA="<!-- hukuk-kurallari:basla -->"
 BITIR="<!-- hukuk-kurallari:bitir -->"
 export PATH="$BIN:$PATH"
@@ -25,6 +27,25 @@ hata() {
   echo "Bu pencerenin ekran görüntüsünü Gökalp'e gönder."
   exit 1
 }
+
+# Hangi uygulamalara kurulacak: verilen seçenek, daha önce kurulanlara eklenir.
+GEMINI=""; CHATGPT=""
+case "${1:-}" in
+  gemini)  GEMINI=1 ;;
+  chatgpt) CHATGPT=1 ;;
+  hepsi)   GEMINI=1; CHATGPT=1 ;;
+  "")      ;;
+  *)       hata "Bilinmeyen seçenek: $1 (gemini, chatgpt ya da hepsi yaz)." ;;
+esac
+if [ -f "$SECIM" ]; then
+  grep -q '^gemini' "$SECIM" && GEMINI=1
+  grep -q '^chatgpt' "$SECIM" && CHATGPT=1
+elif [ -f "$EV/docx_yaz.py" ]; then
+  GEMINI=1   # seçim dosyasından önceki kurulumların hepsi Gemini'ydi
+fi
+[ -n "$GEMINI$CHATGPT" ] || GEMINI=1
+mkdir -p "$EV"
+{ [ -z "$GEMINI" ] || echo gemini; [ -z "$CHATGPT" ] || echo chatgpt; } > "$SECIM"
 
 echo "1/5  uv kontrol ediliyor..."
 if ! command -v uv >/dev/null 2>&1; then
@@ -40,19 +61,7 @@ uv tool install --upgrade turk-hukuku-mevzuat-mcp || hata "Mevzuat aracı kurula
 [ -x "$BIN/turk-hukuku-ictihat" ] || hata "İçtihat aracı beklenen yerde değil: $BIN"
 [ -x "$BIN/turk-hukuku-mevzuat" ] || hata "Mevzuat aracı beklenen yerde değil: $BIN"
 
-echo "3/5  Antigravity bağlantı ayarı yazılıyor..."
-mkdir -p "$CFG"
-[ -f "$CFG/mcp_config.json" ] && cp "$CFG/mcp_config.json" "$CFG/mcp_config.json.yedek"
-cat > "$CFG/mcp_config.json" <<EOF
-{
-  "mcpServers": {
-    "turk-hukuku-ictihat": { "command": "$BIN/turk-hukuku-ictihat", "args": [] },
-    "turk-hukuku-mevzuat": { "command": "$BIN/turk-hukuku-mevzuat", "args": [] }
-  }
-}
-EOF
-
-echo "4/5  Kurallar, beceriler ve Word yazıcı yazılıyor..."
+echo "3/5  Kurallar, beceriler ve Word yazıcı yazılıyor..."
 mkdir -p "$EV"
 cat > "$EV/docx_yaz.py" <<'PYEOF'
 """Sade işaretli metni yalın bir Word (.docx) dosyasına yazar. Ek kitaplık gerektirmez.
@@ -147,10 +156,7 @@ if [ -n "$PY" ]; then
 else
   echo "     UYARI: Python bulunamadı; Word çıktısı çalışmayacak."
 fi
-touch "$KURAL"
-sed "/$BASLA/,/$BITIR/d" "$KURAL" > "$KURAL.tmp" && mv "$KURAL.tmp" "$KURAL"
-echo "$BASLA" >> "$KURAL"
-cat >> "$KURAL" <<'EOF'
+cat > "$KURALMETNI" <<'EOF'
 # Türk hukuku araştırma kuralları
 
 ## Araç kullanımı
@@ -176,7 +182,6 @@ cat >> "$KURAL" <<'EOF'
 - Bekledikten sonra araç yine durursa bir daha deneme. Eksik kalan kısmı yazma ve yanıtın en başında hangi aramaların yapılamadığını açıkça söyle; kullanıcıya birkaç dakika sonra "aramayı tamamla" yazmasını öner.
 - Hukuki sorularda web araması yapma. Kanun metni yalnızca `madde_getir`, yargı kararı yalnızca `ictihat_ara` ve `karar_getir` ile alınır; avukat siteleri, haber siteleri ve bloglardaki bilgiyi yanıta koyma. Araç çalışmadığında da bu geçerlidir: eksik kalan bölümü web'den ya da hafızadan tamamlama. Web aramasını yalnızca kullanıcı açıkça isterse yap ve o kısmı "web kaynağı, teyit edilmedi" diye işaretle.
 EOF
-echo "$BITIR" >> "$KURAL"
 
 mkdir -p "$BECERI"
 cat > "$BECERI/SKILL.md" <<'EOF'
@@ -623,6 +628,131 @@ En başa beş altı satırlık özet koy: her suçlama için hedef ve dosyanın 
 - Bu bir çalışma notudur; savunma stratejisine ilişkin nihai değerlendirme ve sorumluluk avukata aittir.
 EOF
 
+cat > "$EV/chatgpt_ayar.py" <<'PYEOF'
+"""ChatGPT masaüstü uygulamasının ayar dosyasına (config.toml) iki hukuk aracını ekler.
+
+Kullanım: python chatgpt_ayar.py config.toml ictihat_komutu mevzuat_komutu
+
+Dosyadaki öbür ayarlara dokunmaz. Sonuç geçerli TOML değilse dosyayı değiştirmeden durur.
+"""
+import json
+import os
+import re
+import shutil
+import sys
+
+try:
+    import tomllib
+except ImportError:  # Python 3.10
+    tomllib = None
+
+yol = sys.argv[1]
+araclar = {"turk-hukuku-ictihat": sys.argv[2], "turk-hukuku-mevzuat": sys.argv[3]}
+metin = ""
+if os.path.exists(yol):
+    with open(yol, encoding="utf-8-sig") as f:
+        metin = f.read()
+
+
+def coz(m):
+    try:
+        return tomllib.loads(m)
+    except tomllib.TOMLDecodeError as h:
+        sys.exit(f"Ayar dosyası okunamadı, değiştirilmedi: {yol} ({h})")
+
+
+onceki = coz(metin) if tomllib else None
+# Yalnızca kendi tablolarımız çıkarılır; kullanıcının bir araca verdiği izinler (alt tablolar) kalır.
+AD = "|".join(araclar)
+bizim = re.compile(r"^\s*\[\s*mcp_servers\s*\.\s*[\"']?(?:" + AD + r")[\"']?\s*\]\s*(?:#.*)?$")
+satirlar, atla = [], False
+for satir in metin.splitlines():
+    if bizim.match(satir):
+        atla = True
+        continue
+    if atla and re.match(r"^\s*\[", satir):
+        atla = False
+    if not atla:
+        satirlar.append(satir)
+yeni = "\n".join(satirlar).rstrip("\n")
+for ad, komut in araclar.items():
+    # json.dumps çıktısı geçerli bir TOML dizgesidir (ters bölü ve tırnak kaçışları aynıdır).
+    yeni += (f"\n\n[mcp_servers.{ad}]\ncommand = {json.dumps(komut, ensure_ascii=False)}\nargs = []\n"
+             "startup_timeout_sec = 60\ntool_timeout_sec = 180\n"
+             # Araçlar yalnızca resmî sitelerden okur; her karar için ayrı onay sorulmaz.
+             'default_tools_approval_mode = "approve"')
+yeni = yeni.lstrip("\n") + "\n"
+if tomllib:
+    sonra = coz(yeni)
+    for d in (onceki, sonra):
+        for ad in araclar:
+            d.get("mcp_servers", {}).pop(ad, None)
+        if not d.get("mcp_servers", True):
+            d.pop("mcp_servers")
+    if onceki != sonra:
+        sys.exit(f"Öbür ayarlar korunamadı, dosya değiştirilmedi: {yol}")
+os.makedirs(os.path.dirname(yol), exist_ok=True)
+if os.path.exists(yol):
+    shutil.copyfile(yol, yol + ".yedek")
+with open(yol + ".yeni", "w", encoding="utf-8", newline="\n") as f:
+    f.write(yeni)
+os.replace(yol + ".yeni", yol)
+print("TAMAM")
+PYEOF
+
+# ChatGPT becerilerin yalnızca adını görür, açıklamasını görmez; hangisinin ne zaman kullanılacağı kurallara yazılır.
+cat > "$EV/kurallar-chatgpt.md" <<'EOF'
+
+## Beceri seçimi
+İstek aşağıdakilerden birine uyuyorsa yanıtlamadan önce o becerinin SKILL.md dosyasını oku ve adımlarını izle:
+- Bir konuda emsal karar, içtihat ya da "Yargıtay ne diyor" sorusu: emsal-arastirma
+- Açıkça kapsamlı, detaylı ya da tam tarama istenen araştırma: kapsamli-arastirma
+- Bir metindeki karar ve madde atıflarının doğrulanması: atif-kontrol
+- Dilekçe ya da ihtarname yazma, taslak düzeltme, Word'e kaydetme: dilekce-taslagi
+- Bir usul işleminin adımları ve süreleri: usul-adimlari
+- Tek bir kararın özeti: karar-ozeti
+- Dava dosyasının özeti, kronolojisi ya da duruşma notu: dosya-ozeti
+- Ceza dosyasında savunma değerlendirmesi: ceza-savunma
+EOF
+
+echo "4/5  Uygulama ayarları yazılıyor..."
+# Kuralları uygulamanın genel talimat dosyasına yazar; kullanıcının kendi yazdıklarına dokunmaz.
+kural_yaz() {
+  mkdir -p "$(dirname "$1")"
+  touch "$1"
+  sed "/$BASLA/,/$BITIR/d" "$1" > "$1.tmp" && mv "$1.tmp" "$1"
+  # Son satır satır sonuyla bitmiyorsa işaret o satıra yapışmasın.
+  [ -z "$(tail -c 1 "$1")" ] || echo >> "$1"
+  { echo "$BASLA"; cat "$KURALMETNI" ${2:+"$2"}; echo "$BITIR"; } >> "$1"
+}
+beceri_yaz() {
+  mkdir -p "$1" && cp -R "$EV/beceriler/." "$1/" || hata "Beceriler yazılamadı: $1"
+}
+
+if [ -n "$GEMINI" ]; then
+  CFG="$HOME/.gemini/config"
+  mkdir -p "$CFG"
+  [ -f "$CFG/mcp_config.json" ] && cp "$CFG/mcp_config.json" "$CFG/mcp_config.json.yedek"
+  cat > "$CFG/mcp_config.json" <<EOF
+{
+  "mcpServers": {
+    "turk-hukuku-ictihat": { "command": "$BIN/turk-hukuku-ictihat", "args": [] },
+    "turk-hukuku-mevzuat": { "command": "$BIN/turk-hukuku-mevzuat", "args": [] }
+  }
+}
+EOF
+  kural_yaz "$HOME/.gemini/GEMINI.md"
+  beceri_yaz "$CFG/skills"
+  echo "     Gemini (Antigravity): yazıldı"
+fi
+if [ -n "$CHATGPT" ]; then
+  [ -n "$PY" ] || hata "Python bulunamadı; ChatGPT ayarı yazılamadı."
+  "$PY" "$EV/chatgpt_ayar.py" "$HOME/.codex/config.toml" "$BIN/turk-hukuku-ictihat" "$BIN/turk-hukuku-mevzuat" >/dev/null || hata "ChatGPT ayarı yazılamadı."
+  kural_yaz "$HOME/.codex/AGENTS.md" "$EV/kurallar-chatgpt.md"
+  beceri_yaz "$HOME/.agents/skills"
+  echo "     ChatGPT masaüstü: yazıldı"
+fi
+
 echo "5/5  Kontrol ediliyor..."
 ISTEK='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05","capabilities":{},"clientInfo":{"name":"hukuk-kur","version":"1"}}}'
 for ARAC in turk-hukuku-ictihat turk-hukuku-mevzuat; do
@@ -698,5 +828,7 @@ KEOF
 fi
 
 echo
-echo "TAMAM. Antigravity'yi tamamen kapatıp (Cmd+Q) yeniden aç."
+echo "TAMAM."
+[ -z "$GEMINI" ] || echo "Antigravity'yi tamamen kapatıp (Cmd+Q) yeniden aç."
+[ -z "$CHATGPT" ] || echo "ChatGPT'yi tamamen kapatıp (Cmd+Q) yeniden aç; soruları Codex bölümünde sor."
 echo "Bir şey bozulursa masaüstündeki 'Hukuk Araclarini Onar' dosyasına çift tıkla."
